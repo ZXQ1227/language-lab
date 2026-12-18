@@ -530,7 +530,7 @@ export class LearningEventsRepo extends BaseRepo {
     localDate: string;
     payload: Record<string, unknown>;
   }): Promise<S.LearningEventRow> {
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(input.localDate)) throw new Error("Invalid daily recommendation date");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.localDate)) throw new Error("Invalid daily recommendation date");
     if (input.payload.schemaVersion !== 1 || input.payload.id !== input.id ||
         input.payload.learnerId !== input.userId || input.payload.localDate !== input.localDate ||
         input.payload.revision !== 0) throw new Error("Invalid initial daily recommendation payload");
