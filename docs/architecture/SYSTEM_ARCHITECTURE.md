@@ -282,3 +282,21 @@ teaching prompts, profile or speech-language inputs. On-demand message
 translation uses the active UI locale and sends only the selected message to
 the configured provider when it needs a model. See
 [ADR-0018](../adr/ADR-0018-system-locale-interface-language.md).
+
+## Daily recommendation persistence (P0.1)
+
+A daily recommendation is a learner-local, date-scoped aggregate persisted as a
+version-1 `daily_recommendation` event in the existing `learning_events`
+table. The stable ID combines learner ID and local calendar date; the payload
+retains the IANA timezone, generation time, algorithm version, evidence
+references, optional course snapshots and lifecycle revision. The first insert
+wins, so repeated home opens do not replace the day's recommendation.
+
+The core domain validates lifecycle transitions and monotonic revisions. The
+database repository uses a SQLite revision compare-and-swap update so stale
+concurrent writers cannot overwrite a newer recommendation. Evidence references
+are pointers to their source records, not copies of learner transcripts or
+mastery assertions. Course draft validation remains with the Course Designer.
+This slice adds no SQL schema, migration, IPC command, dependency, UI or
+recommendation-generation behavior. See
+[ADR-0023](../adr/ADR-0023-daily-recommendation-persistence.md).

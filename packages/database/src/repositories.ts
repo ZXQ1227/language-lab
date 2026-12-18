@@ -523,6 +523,64 @@ export class LearningEventsRepo extends BaseRepo {
     );
   }
 
+  /** Create once per learner-local calendar day; duplicate creators read the winner. */
+  async createDailyRecommendation(input: {
+    id: string;
+    userId: string;
+    localDate: string;
+    payload: Record<string, unknown>;
+  }): Promise<S.LearningEventRow> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.localDate)) throw new Error("Invalid daily recommendation date");
+    if (input.payload.schemaVersion !== 1 || input.payload.id !== input.id ||
+        input.payload.learnerId !== input.userId || input.payload.localDate !== input.localDate ||
+        input.payload.revision !== 0) throw new Error("Invalid initial daily recommendation payload");
+    const ts = nowMs();
+    try {
+      await this.db.execute(
+        "INSERT INTO learning_events (id, user_id, lesson_id, type, payload, occurred_at, created_at, updated_at) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?5, ?5)",
+        [input.id, input.userId, "daily_recommendation", JSON.stringify(input.payload), ts],
+      );
+    } catch (error) {
+      const existing = await this.findDailyRecommendation(input.id, input.userId);
+      if (!existing) throw error;
+    }
+    const saved = await this.findDailyRecommendation(input.id, input.userId);
+    if (!saved) throw new Error("Daily recommendation was not persisted");
+    return saved;
+  }
+
+  async findDailyRecommendation(id: string, userId: string): Promise<S.LearningEventRow | null> {
+    const rows = parse(S.learningEventRow, await this.db.select(
+      "SELECT * FROM learning_events WHERE id = ?1 AND user_id = ?2 AND type = ?3",
+      [id, userId, "daily_recommendation"],
+    ));
+    return rows[0] ?? null;
+  }
+
+  /** Compare-and-swap update; a stale revision cannot overwrite a newer state. */
+  async updateDailyRecommendation(input: {
+    id: string;
+    userId: string;
+    expectedRevision: number;
+    payload: Record<string, unknown>;
+  }): Promise<S.LearningEventRow> {
+    if (input.payload.schemaVersion !== 1 || input.payload.id !== input.id ||
+        input.payload.learnerId !== input.userId || input.payload.revision !== input.expectedRevision + 1)
+      throw new Error("Invalid daily recommendation update payload");
+    const ts = nowMs();
+    const result = await this.db.execute(
+      "UPDATE learning_events SET payload = ?1, occurred_at = ?2, updated_at = ?2 WHERE id = ?3 AND user_id = ?4 AND type = ?5 AND json_extract(payload, '$.revision') = ?6",
+      [JSON.stringify(input.payload), ts, input.id, input.userId, "daily_recommendation", input.expectedRevision],
+    );
+    if (result.rowsAffected === 0) {
+      const current = await this.findDailyRecommendation(input.id, input.userId);
+      if (!current) throw new Error("Daily recommendation not found");
+      throw new Error("Daily recommendation revision conflict");
+    }
+    const saved = await this.findDailyRecommendation(input.id, input.userId);
+    if (!saved) throw new Error("Daily recommendation disappeared after update");
+    return saved;
+  }
   async findFreeConversationCheckpoint(id: string): Promise<S.LearningEventRow | null> {
     return (
       parse(
